@@ -66,8 +66,12 @@ func TestTracker(t *testing.T) {
 	afterWarmup := now.Add(warmup)
 
 	dec := func(state string, voters int) quorum.Decision {
+		votes := voters
+		if state == quorum.StateUp {
+			votes = 0
+		}
 		return quorum.Decision{Target: "db:5432", Check: "tcp", State: state, Detail: "cannot connect: connection refused",
-			Votes: voters, Voters: voters, Needed: 2, SwarmSize: 3}
+			Votes: votes, Voters: voters, Needed: 2, SwarmSize: 3}
 	}
 
 	// newTracker returns a tracker for `self` that already saw one quiet
@@ -242,7 +246,11 @@ func TestFlapDamping(t *testing.T) {
 	winner := Elect("tcp db:5432", alive)
 
 	dec := func(state string) quorum.Decision {
-		return quorum.Decision{Target: "db:5432", Check: "tcp", State: state, Votes: 3, Voters: 3, Needed: 2, SwarmSize: 3}
+		votes := 3
+		if state == quorum.StateUp {
+			votes = 0
+		}
+		return quorum.Decision{Target: "db:5432", Check: "tcp", State: state, Votes: votes, Voters: 3, Needed: 2, SwarmSize: 3}
 	}
 	newTracker := func() (*Tracker, *[]Event) {
 		var delivered []Event
@@ -482,5 +490,44 @@ func TestBlackoutPagesThoughItsMembersAreRoutine(t *testing.T) {
 	}
 	if !strings.Contains(pushed[0].Detail, "blackout at 178.105.34.71") {
 		t.Errorf("detail %q does not name the dark machine", pushed[0].Detail)
+	}
+}
+
+// A lantern that is dead for good: six survivors vote it down, but their
+// votes arrive late and some age out. No lantern ever says it is up.
+func TestDeadLanternNeverRecoversOnExpiredVotes(t *testing.T) {
+	t0 := time.Date(2026, 7, 20, 15, 0, 0, 0, time.UTC)
+	const maxAge = 10 * time.Second
+	voters := []string{"l1", "l2", "l3", "l4", "l5", "l6"}
+	obsAt := func(fresh int, now time.Time) []quorum.Observation {
+		var obs []quorum.Observation
+		for i, v := range voters {
+			seen := now.Add(-time.Second)
+			if i >= fresh {
+				seen = now.Add(-15 * time.Second) // past maxAge
+			}
+			obs = append(obs, quorum.Observation{Observer: v, Target: "gone", Check: "lantern",
+				State: quorum.StateDown, Detail: "stopped answering gossip", Seen: seen})
+		}
+		return obs
+	}
+	dips := map[int]bool{100: true, 103: true, 220: true, 380: true, 381: true, 520: true}
+	var sent []Event
+	tr := New(Elect("lantern gone", voters), 0, 2*time.Minute, func(e Event) { sent = append(sent, e) }, nil)
+	now := t0
+	for step := 0; step < 600; step++ { // 20 minutes of 2s flashes
+		fresh := 6
+		if dips[step] {
+			fresh = 3 // a few flashes late: only 3 fresh down votes, quorum is 4
+		}
+		d := quorum.Decide("gone", "lantern", obsAt(fresh, now), 7, maxAge, now)
+		tr.Observe([]quorum.Decision{d}, voters, now)
+		now = now.Add(2 * time.Second)
+	}
+	for _, e := range sent {
+		t.Logf("sent %s: %s", e.Kind, e.Detail)
+	}
+	if len(sent) != 1 || sent[0].Kind != "down" {
+		t.Fatalf("a dead lantern should page down exactly once, got %d events", len(sent))
 	}
 }

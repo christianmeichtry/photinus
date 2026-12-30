@@ -144,7 +144,9 @@ func New(self string, warmup, holdDown time.Duration, send Sender, logger *log.L
 //
 // A subject nobody has a live observation about is unknown, and unknown is
 // neither recovered nor cleared: the state simply holds until somebody sees
-// something.
+// something. The same goes for a subject that reads up only because its
+// complaints aged out while nobody said up: a dead lantern whose down votes
+// arrive late is still dead, and must not be announced as recovered.
 func (t *Tracker) Observe(decisions []quorum.Decision, alive []string, now time.Time) []Event {
 	if t.start.IsZero() {
 		t.start = now
@@ -181,6 +183,13 @@ func (t *Tracker) Observe(decisions []quorum.Decision, alive []string, now time.
 		subject := d.Check + " " + d.Target
 		if d.Voters == 0 {
 			// Unknown. Say nothing, keep the last known state.
+			continue
+		}
+		if d.State == quorum.StateUp && d.Voters == d.Votes {
+			// Up only because the complaints aged out: no lantern says it
+			// is up. Absence of complaint is not recovery. Treat it as
+			// unknown and keep the last state, hold-down clock included,
+			// or every late flash restarts the alert delay.
 			continue
 		}
 		prev, known := t.state[subject]

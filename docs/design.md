@@ -1007,3 +1007,29 @@ The fallback deliberately stops at the temp directory. A lantern configured
 with `socket:` somewhere else is not found, because `status` and `forget` do
 not read the config file, and guessing beyond what the file names would be
 guessing about another installation's layout.
+
+## Silence is not recovery (0.1.16)
+
+A lantern that was switched off for good
+kept paging "recovered", then "down" again, then "flapping", for hours.
+Nobody ever said it was up. Its down votes lived for the bare aging
+window, ten seconds at the 2s interval. A busy gossip queue delivers some
+flashes late, so the fresh down votes sometimes fell from six to three,
+under the quorum of four. Decide then answered "up", because up is what a
+subject is when not enough lanterns complain. The tracker read that as a
+transition and the elected lantern announced the recovery. Every dip also
+restarted the alert delay.
+
+Two changes, each one enough to stop the pages on its own:
+
+- The tracker treats "up with no lantern saying up" (`Voters == Votes`)
+  like a subject with no voters: unknown, the last state holds, the
+  hold-down clock too. A real recovery always has up votes: the lanterns
+  that see the box again, the receipt holder for a pulse, the services
+  that answer for a blackout.
+- Liveness votes carry a TTL of three aging windows, the floor own checks
+  already had, so a few late flashes no longer drop a dead lantern under
+  quorum at all.
+
+Decide itself is unchanged: status.json and the panel keep their
+contract. The TTL is the field wire v1 already carries.

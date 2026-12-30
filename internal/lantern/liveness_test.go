@@ -28,6 +28,9 @@ func TestLivenessObservations(t *testing.T) {
 		if o.Observer == o.Target {
 			t.Error("a lantern must never report on its own liveness, that would be authority")
 		}
+		if want := int(3 * l.maxAge / time.Second); o.TTL != want {
+			t.Errorf("%s vote lives %ds, want %ds: a late flash must not drop a dead lantern under quorum", o.Target, o.TTL, want)
+		}
 		got[o.Target] = o.State
 	}
 

@@ -41,9 +41,19 @@ func (l *Lantern) livenessObservations(alive, roster []string, now time.Time) []
 			State:    state,
 			Detail:   detail,
 			Seen:     now,
+			// Three aging windows, the same floor own checks get. A busy
+			// gossip queue delivers some flashes late; with the bare aging
+			// window a dead lantern's down votes kept dipping under quorum
+			// and the swarm kept calling it up between two late flashes.
+			TTL: livenessTTL(l.maxAge),
 		})
 	}
 	return obs
+}
+
+// livenessTTL is how long, in seconds, a liveness vote stays valid.
+func livenessTTL(maxAge time.Duration) int {
+	return int(3 * maxAge / time.Second)
 }
 
 // flashV is the wire version of the flash payload. The envelope is the
